@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { z } from "zod";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
   Form,
@@ -21,8 +20,9 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Upload as UploadIcon, Code2, Image, Loader2 } from "lucide-react";
+import { Upload as UploadIcon, Code2, Image, Loader2, LogIn } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 
 const uploadFormSchema = z.object({
@@ -30,6 +30,7 @@ const uploadFormSchema = z.object({
   gameName: z.string().min(2, "اسم اللعبة مطلوب"),
   code: z.string().min(10, "الكود يجب أن يكون 10 أحرف على الأقل"),
   description: z.string().optional(),
+  thumbnail: z.string().optional(),
   hasKeySystem: z.boolean().default(false),
   isMobileFriendly: z.boolean().default(false),
 });
@@ -39,6 +40,7 @@ type UploadFormValues = z.infer<typeof uploadFormSchema>;
 export default function Upload() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { user, isLoading } = useAuth();
 
   const form = useForm<UploadFormValues>({
     resolver: zodResolver(uploadFormSchema),
@@ -47,6 +49,7 @@ export default function Upload() {
       gameName: "",
       code: "",
       description: "",
+      thumbnail: "",
       hasKeySystem: false,
       isMobileFriendly: false,
     },
@@ -54,10 +57,7 @@ export default function Upload() {
 
   const uploadMutation = useMutation({
     mutationFn: async (data: UploadFormValues) => {
-      const response = await apiRequest("POST", "/api/scripts", {
-        ...data,
-        authorUsername: "مستخدم",
-      });
+      const response = await apiRequest("POST", "/api/scripts", data);
       return response;
     },
     onSuccess: () => {
@@ -80,6 +80,44 @@ export default function Upload() {
   const onSubmit = (data: UploadFormValues) => {
     uploadMutation.mutate(data);
   };
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <Header />
+        <main className="flex-1 flex items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <Header />
+        <main className="flex-1 flex items-center justify-center px-4 py-8">
+          <Card className="w-full max-w-md p-6 bg-card border-card-border text-center">
+            <LogIn className="mx-auto h-16 w-16 text-muted-foreground/50 mb-4" />
+            <h1 className="text-2xl font-bold mb-2">تسجيل الدخول مطلوب</h1>
+            <p className="text-muted-foreground mb-6">
+              يجب عليك تسجيل الدخول لرفع السكريبتات
+            </p>
+            <div className="flex gap-3 justify-center">
+              <Link href="/login">
+                <Button>تسجيل الدخول</Button>
+              </Link>
+              <Link href="/register">
+                <Button variant="outline">إنشاء حساب</Button>
+              </Link>
+            </div>
+          </Card>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -105,7 +143,6 @@ export default function Upload() {
                         <Input
                           placeholder="مثال: سكريبت أوتو فارم للعبة..."
                           {...field}
-                          data-testid="input-script-title"
                         />
                       </FormControl>
                       <FormMessage />
@@ -123,11 +160,34 @@ export default function Upload() {
                         <Input
                           placeholder="مثال: Blox Fruits"
                           {...field}
-                          data-testid="input-game-name"
                         />
                       </FormControl>
                       <FormDescription>
                         اسم لعبة روبلوكس التي يعمل عليها السكريبت
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="thumbnail"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="flex items-center gap-2">
+                        <Image className="h-4 w-4" />
+                        صورة السكريبت (اختياري)
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="https://example.com/image.jpg"
+                          dir="ltr"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        رابط صورة لعرضها مع السكريبت بدلاً من الصورة الافتراضية
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -149,7 +209,6 @@ export default function Upload() {
                           className="min-h-[200px] font-mono text-sm"
                           dir="ltr"
                           {...field}
-                          data-testid="input-script-code"
                         />
                       </FormControl>
                       <FormMessage />
@@ -168,7 +227,6 @@ export default function Upload() {
                           placeholder="وصف مختصر عن السكريبت ومميزاته..."
                           className="min-h-[100px]"
                           {...field}
-                          data-testid="input-script-description"
                         />
                       </FormControl>
                       <FormMessage />
@@ -192,7 +250,6 @@ export default function Upload() {
                           <Switch
                             checked={field.value}
                             onCheckedChange={field.onChange}
-                            data-testid="switch-has-key-system"
                           />
                         </FormControl>
                       </FormItem>
@@ -214,7 +271,6 @@ export default function Upload() {
                           <Switch
                             checked={field.value}
                             onCheckedChange={field.onChange}
-                            data-testid="switch-is-mobile-friendly"
                           />
                         </FormControl>
                       </FormItem>
@@ -227,7 +283,6 @@ export default function Upload() {
                     type="submit"
                     className="flex-1"
                     disabled={uploadMutation.isPending}
-                    data-testid="button-submit-script"
                   >
                     {uploadMutation.isPending ? (
                       <>
@@ -245,7 +300,6 @@ export default function Upload() {
                     type="button"
                     variant="outline"
                     onClick={() => setLocation("/")}
-                    data-testid="button-cancel-upload"
                   >
                     إلغاء
                   </Button>

@@ -1,10 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { useParams, Link } from "wouter";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useParams, Link, useLocation } from "wouter";
+import { useState } from "react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -23,9 +25,13 @@ import {
   FileText,
   MessageSquare,
   BarChart3,
+  Loader2,
+  Send,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import type { Script } from "@shared/schema";
+import { useAuth } from "@/hooks/useAuth";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import type { Script, Comment } from "@shared/schema";
 
 function formatTimeAgo(date: Date | null): string {
   if (!date) return "منذ فترة";
@@ -48,12 +54,70 @@ function formatViews(views: number | null): string {
 
 export default function ScriptDetail() {
   const params = useParams();
+  const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { user } = useAuth();
   const scriptId = params.id;
+  const [commentText, setCommentText] = useState("");
 
   const { data: script, isLoading } = useQuery<Script>({
     queryKey: ["/api/scripts", scriptId],
     enabled: !!scriptId,
+  });
+
+  const { data: comments } = useQuery<Comment[]>({
+    queryKey: [`/api/scripts/${scriptId}/comments`],
+    enabled: !!scriptId,
+  });
+
+  const { data: followingData } = useQuery<{ isFollowing: boolean }>({
+    queryKey: [`/api/users/${script?.authorId}/following`],
+    enabled: !!script?.authorId && !!user,
+  });
+
+  const followMutation = useMutation({
+    mutationFn: async () => {
+      if (!script?.authorId) {
+        throw new Error("Author ID not found");
+      }
+      if (followingData?.isFollowing) {
+        return apiRequest("DELETE", `/api/users/${script.authorId}/follow`);
+      }
+      return apiRequest("POST", `/api/users/${script.authorId}/follow`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/users/${script?.authorId}/following`] });
+      toast({
+        title: followingData?.isFollowing ? "تم إلغاء المتابعة" : "تمت المتابعة",
+        description: followingData?.isFollowing 
+          ? `لم تعد تتابع @${script?.authorUsername}`
+          : `أنت الآن تتابع @${script?.authorUsername}`,
+      });
+    },
+  });
+
+  const commentMutation = useMutation({
+    mutationFn: async (content: string) => {
+      if (!scriptId) {
+        throw new Error("Script ID not found");
+      }
+      return apiRequest("POST", `/api/scripts/${scriptId}/comments`, { content });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/scripts/${scriptId}/comments`] });
+      setCommentText("");
+      toast({
+        title: "تم إضافة التعليق",
+        description: "تم نشر تعليقك بنجاح",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "فشل",
+        description: "فشل في إضافة التعليق",
+        variant: "destructive",
+      });
+    },
   });
 
   const handleCopyCode = () => {
@@ -72,6 +136,25 @@ export default function ScriptDetail() {
       title: "تم النسخ",
       description: "تم نسخ رابط السكريبت",
     });
+  };
+
+  const handleFollow = () => {
+    if (!user) {
+      setLocation("/login");
+      return;
+    }
+    followMutation.mutate();
+  };
+
+  const handleComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      setLocation("/login");
+      return;
+    }
+    if (commentText.trim()) {
+      commentMutation.mutate(commentText);
+    }
   };
 
   if (isLoading) {
@@ -123,10 +206,8 @@ export default function ScriptDetail() {
       
       <main className="flex-1">
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-          <div className="mb-6 flex items-center gap-2 text-sm text-muted-foreground" data-testid="breadcrumb">
-            <Link href="/">
-              <a className="hover:text-foreground transition-colors" data-testid="link-breadcrumb-home">الرئيسية</a>
-            </Link>
+          <div className="mb-6 flex items-center gap-2 text-sm text-muted-foreground">
+            <Link href="/" className="hover:text-foreground transition-colors">الرئيسية</Link>
             <ArrowRight className="h-4 w-4 rotate-180" />
             <span>{script.gameName}</span>
             <ArrowRight className="h-4 w-4 rotate-180" />
@@ -214,7 +295,7 @@ export default function ScriptDetail() {
                   </TabsTrigger>
                   <TabsTrigger value="comments" className="gap-2">
                     <MessageSquare className="h-4 w-4" />
-                    التعليقات
+                    التعليقات ({comments?.length || 0})
                   </TabsTrigger>
                   <TabsTrigger value="stats" className="gap-2">
                     <BarChart3 className="h-4 w-4" />
@@ -226,7 +307,7 @@ export default function ScriptDetail() {
                   <Card className="p-4 bg-card border-card-border">
                     <div className="flex items-center justify-between mb-4">
                       <span className="text-sm text-muted-foreground">Lua Script</span>
-                      <Button variant="outline" size="sm" onClick={handleCopyCode} data-testid="button-copy-code">
+                      <Button variant="outline" size="sm" onClick={handleCopyCode}>
                         <Copy className="ml-2 h-4 w-4" />
                         نسخ الكود
                       </Button>
@@ -246,10 +327,54 @@ export default function ScriptDetail() {
                 </TabsContent>
 
                 <TabsContent value="comments" className="mt-4">
-                  <Card className="p-6 bg-card border-card-border text-center">
-                    <MessageSquare className="mx-auto h-12 w-12 text-muted-foreground/50 mb-4" />
-                    <p className="text-muted-foreground">لا توجد تعليقات بعد.</p>
-                    <Button variant="outline" className="mt-4" data-testid="button-add-comment">أضف تعليقاً</Button>
+                  <Card className="p-6 bg-card border-card-border">
+                    <form onSubmit={handleComment} className="mb-6">
+                      <Textarea
+                        placeholder={user ? "اكتب تعليقك هنا..." : "سجل الدخول للتعليق"}
+                        value={commentText}
+                        onChange={(e) => setCommentText(e.target.value)}
+                        className="mb-3"
+                        disabled={!user}
+                      />
+                      <Button 
+                        type="submit" 
+                        disabled={!user || !commentText.trim() || commentMutation.isPending}
+                      >
+                        {commentMutation.isPending ? (
+                          <Loader2 className="ml-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Send className="ml-2 h-4 w-4" />
+                        )}
+                        إرسال التعليق
+                      </Button>
+                    </form>
+
+                    {comments && comments.length > 0 ? (
+                      <div className="space-y-4">
+                        {comments.map((comment) => (
+                          <div key={comment.id} className="flex gap-3 p-3 rounded-lg bg-muted/30">
+                            <Avatar className="h-10 w-10">
+                              <AvatarImage src={comment.userAvatar || undefined} />
+                              <AvatarFallback>{comment.username?.substring(0, 2).toUpperCase()}</AvatarFallback>
+                            </Avatar>
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 mb-1">
+                                <span className="font-semibold">@{comment.username}</span>
+                                <span className="text-xs text-muted-foreground">
+                                  {formatTimeAgo(comment.createdAt)}
+                                </span>
+                              </div>
+                              <p className="text-sm text-muted-foreground">{comment.content}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-center py-8">
+                        <MessageSquare className="mx-auto h-12 w-12 text-muted-foreground/50 mb-4" />
+                        <p className="text-muted-foreground">لا توجد تعليقات بعد. كن أول من يعلق!</p>
+                      </div>
+                    )}
                   </Card>
                 </TabsContent>
 
@@ -296,7 +421,20 @@ export default function ScriptDetail() {
                     <p className="text-sm text-muted-foreground">مطور سكريبتات</p>
                   </div>
                 </div>
-                <Button className="w-full" data-testid="button-follow">متابعة</Button>
+                <Button 
+                  className="w-full" 
+                  onClick={handleFollow}
+                  variant={followingData?.isFollowing ? "outline" : "default"}
+                  disabled={followMutation.isPending}
+                >
+                  {followMutation.isPending ? (
+                    <Loader2 className="ml-2 h-4 w-4 animate-spin" />
+                  ) : followingData?.isFollowing ? (
+                    "إلغاء المتابعة"
+                  ) : (
+                    "متابعة"
+                  )}
+                </Button>
               </Card>
 
               <Card className="p-6 bg-card border-card-border">
@@ -319,18 +457,25 @@ export default function ScriptDetail() {
               <Card className="p-6 bg-card border-card-border">
                 <h3 className="font-semibold mb-4">إجراءات</h3>
                 <div className="space-y-2">
-                  <Button variant="outline" className="w-full justify-start" onClick={handleCopyCode} data-testid="button-copy-sidebar">
+                  <Button variant="outline" className="w-full justify-start" onClick={handleCopyCode}>
                     <Copy className="ml-2 h-4 w-4" />
                     نسخ الكود
                   </Button>
-                  <Button variant="outline" className="w-full justify-start" onClick={handleShare} data-testid="button-share">
+                  <Button variant="outline" className="w-full justify-start" onClick={handleShare}>
                     <Share2 className="ml-2 h-4 w-4" />
                     مشاركة
                   </Button>
-                  <Button variant="outline" className="w-full justify-start text-muted-foreground" data-testid="button-report">
-                    <Flag className="ml-2 h-4 w-4" />
-                    إبلاغ
-                  </Button>
+                  <a 
+                    href="https://discord.gg/e7wTfYD5vG" 
+                    target="_blank" 
+                    rel="noopener noreferrer"
+                    className="w-full"
+                  >
+                    <Button variant="outline" className="w-full justify-start text-muted-foreground">
+                      <Flag className="ml-2 h-4 w-4" />
+                      إبلاغ
+                    </Button>
+                  </a>
                 </div>
               </Card>
             </div>

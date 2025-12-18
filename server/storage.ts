@@ -1,22 +1,38 @@
-import { type User, type InsertUser, type Script, type InsertScript, type ScriptFilters, type PaginatedScripts, type SiteStats } from "@shared/schema";
+import { type User, type InsertUser, type Script, type InsertScript, type ScriptFilters, type PaginatedScripts, type SiteStats, type Comment, type Follow, users, scripts, comments, follows } from "@shared/schema";
+import { db } from "./db";
+import { eq, like, and, or, desc, asc, sql, count } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  updateUser(id: string, updates: Partial<User>): Promise<User | undefined>;
+  banUser(id: string, banned: boolean): Promise<void>;
+  verifyUser(id: string, verified: boolean): Promise<void>;
   
   getScripts(filters: ScriptFilters): Promise<PaginatedScripts>;
   getScript(id: string): Promise<Script | undefined>;
   createScript(script: InsertScript): Promise<Script>;
+  deleteScript(id: string): Promise<void>;
   incrementViews(id: string): Promise<void>;
   
+  getComments(scriptId: string): Promise<Comment[]>;
+  createComment(scriptId: string, userId: string, username: string, userAvatar: string | null, content: string): Promise<Comment>;
+  deleteComment(id: string): Promise<void>;
+  
+  follow(followerId: string, followingId: string): Promise<void>;
+  unfollow(followerId: string, followingId: string): Promise<void>;
+  isFollowing(followerId: string, followingId: string): Promise<boolean>;
+  getFollowersCount(userId: string): Promise<number>;
+  getFollowingCount(userId: string): Promise<number>;
+  
   getStats(): Promise<SiteStats>;
+  getAllUsers(): Promise<User[]>;
 }
 
-const sampleScripts: Script[] = [
+const sampleScripts: Omit<Script, "id">[] = [
   {
-    id: "1",
     title: "Vexilus Labs - RIVALS سكريبت متقدم",
     description: "سكريبت متقدم للعبة RIVALS يتضمن العديد من المميزات مثل Aimbot و ESP وغيرها من الأدوات المفيدة.",
     code: `-- Vexilus Labs RIVALS Script
@@ -41,7 +57,7 @@ Library:Init()`,
     gameName: "RIVALS",
     gameIcon: null,
     thumbnail: null,
-    authorId: "user1",
+    authorId: null,
     authorUsername: "vexscripts",
     authorAvatar: null,
     views: 14710,
@@ -56,7 +72,6 @@ Library:Init()`,
     createdAt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000),
   },
   {
-    id: "2",
     title: "سكريبت Doors متقدم",
     description: "سكريبت للعبة DOORS يتضمن ESP للوحوش وتجاوز العقبات تلقائياً.",
     code: `-- Doors Script
@@ -76,7 +91,7 @@ return Doors`,
     gameName: "DOORS",
     gameIcon: null,
     thumbnail: null,
-    authorId: "user2",
+    authorId: null,
     authorUsername: "Strivex",
     authorAvatar: null,
     views: 75,
@@ -91,109 +106,6 @@ return Doors`,
     createdAt: new Date(Date.now() - 53 * 60 * 1000),
   },
   {
-    id: "3",
-    title: "Auto Dig and Pull items سكريبت",
-    description: "سكريبت أوتو للحفر وسحب العناصر تلقائياً في لعبة Dig to Escape.",
-    code: `-- Auto Dig Script
-while wait(0.1) do
-    local tool = game.Players.LocalPlayer.Character:FindFirstChildOfClass("Tool")
-    if tool then
-        tool:Activate()
-    end
-end`,
-    gameName: "Dig to Escape",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user3",
-    authorUsername: "FunctionBloxHub",
-    authorAvatar: null,
-    views: 69,
-    likes: 0,
-    rating: 0,
-    hasKeySystem: true,
-    isMobileFriendly: false,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: true,
-    createdAt: new Date(Date.now() - 60 * 60 * 1000),
-  },
-  {
-    id: "4",
-    title: "Insane BEST Script Block.cc",
-    description: "سكريبت قوي جداً للعبة THA BRONX 3 مع العديد من المميزات.",
-    code: `-- Block.cc Script
-loadstring(game:HttpGet("https://block.cc/script"))()`,
-    gameName: "THA BRONX 3",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user4",
-    authorUsername: "Winky",
-    authorAvatar: null,
-    views: 154,
-    likes: 2,
-    rating: 0,
-    hasKeySystem: false,
-    isMobileFriendly: true,
-    isVerified: false,
-    isPaid: true,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
-  },
-  {
-    id: "5",
-    title: "Simple Highlight for Games Unite",
-    description: "سكريبت بسيط لإضاءة اللاعبين في لعبة Games Unite Testing Place.",
-    code: `-- Highlight Script
-for _, player in pairs(game.Players:GetPlayers()) do
-    if player.Character then
-        local highlight = Instance.new("Highlight")
-        highlight.Parent = player.Character
-    end
-end`,
-    gameName: "Games Unite Testing Place",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user5",
-    authorUsername: "Sirconsensus",
-    authorAvatar: null,
-    views: 222,
-    likes: 2,
-    rating: 0,
-    hasKeySystem: false,
-    isMobileFriendly: false,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
-  },
-  {
-    id: "6",
-    title: "Algeria hub (بدون مفتاح)",
-    description: "هاب جزائري للعبة Scary Shawarma Kiosk بدون الحاجة لمفتاح.",
-    code: `-- Algeria Hub
-loadstring(game:HttpGet("https://algeria-hub.com/main.lua"))()`,
-    gameName: "Scary Shawarma Kiosk",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user6",
-    authorUsername: "africanfaris",
-    authorAvatar: null,
-    views: 224,
-    likes: 2,
-    rating: 0,
-    hasKeySystem: false,
-    isMobileFriendly: false,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
-  },
-  {
-    id: "7",
     title: "ManaV2ForRoblox [Xeno/Solara support]",
     description: "سكريبت Mana V2 للعبة Murder Mystery 2 مع دعم Xeno و Solara.",
     code: `-- ManaV2 Script
@@ -204,7 +116,7 @@ Mana:EnableAimbot()`,
     gameName: "Murder Mystery 2",
     gameIcon: null,
     thumbnail: null,
-    authorId: "user7",
+    authorId: null,
     authorUsername: "Maanaaa",
     authorAvatar: null,
     views: 52470,
@@ -219,220 +131,6 @@ Mana:EnableAimbot()`,
     createdAt: new Date(Date.now() - 150 * 24 * 60 * 60 * 1000),
   },
   {
-    id: "8",
-    title: "Auto Macro, Place Anywhere للـ UTD",
-    description: "سكريبت متقدم للعبة Universal Tower Defense مع Auto Macro و Place Anywhere.",
-    code: `-- UTD Script
-local UTD = {}
-UTD.AutoMacro = true
-UTD.PlaceAnywhere = true
-UTD.AutoCards = true
-
--- Main loop
-while wait(1) do
-    if UTD.AutoMacro then
-        -- Auto macro logic
-    end
-end`,
-    gameName: "Universal Tower Defense",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user8",
-    authorUsername: "Apelsinka",
-    authorAvatar: null,
-    views: 6610,
-    likes: 1,
-    rating: 0,
-    hasKeySystem: true,
-    isMobileFriendly: true,
-    isVerified: true,
-    isPaid: false,
-    isBumped: true,
-    isNew: false,
-    createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
-  },
-  {
-    id: "9",
-    title: "سكريبت Forsaken الأسطوري",
-    description: "سكريبت متميز للعبة Forsaken مع العديد من المميزات الحصرية.",
-    code: `-- Forsaken Script
-loadstring(game:HttpGet("https://forsaken.gg/script.lua"))()`,
-    gameName: "Forsaken",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user9",
-    authorUsername: "ytkytkj6yjur7y",
-    authorAvatar: null,
-    views: 412,
-    likes: 3,
-    rating: 100,
-    hasKeySystem: false,
-    isMobileFriendly: true,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 4 * 60 * 60 * 1000),
-  },
-  {
-    id: "10",
-    title: "Swordburst 2 Script OP Kill Aura",
-    description: "سكريبت قوي للعبة Swordburst 2 مع Kill Aura سريع وTeleport للوحوش.",
-    code: `-- Swordburst 2 Script
-local SB2 = {}
-SB2.KillAura = true
-SB2.TeleportMob = true
-
-game:GetService("RunService").RenderStepped:Connect(function()
-    if SB2.KillAura then
-        -- Kill aura logic
-    end
-end)`,
-    gameName: "Swordburst 2",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user10",
-    authorUsername: "KapaoHub",
-    authorAvatar: null,
-    views: 396,
-    likes: 0,
-    rating: 0,
-    hasKeySystem: true,
-    isMobileFriendly: false,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000),
-  },
-  {
-    id: "11",
-    title: "Jump into Metroman (بدون مفتاح)",
-    description: "سكريبت شامل للعبة Jump Into Metroman يتضمن جميع المميزات.",
-    code: `-- Jump into Metroman Script
-loadstring(game:HttpGet("https://metroman.gg/full.lua"))()`,
-    gameName: "Jump Into Metroman",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user11",
-    authorUsername: "Inferno",
-    authorAvatar: null,
-    views: 445,
-    likes: 1,
-    rating: 0,
-    hasKeySystem: false,
-    isMobileFriendly: false,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000),
-  },
-  {
-    id: "12",
-    title: "سكريبت قوي للـ Chop Your Tree",
-    description: "سكريبت أوتو قطع الأشجار والتجميع التلقائي.",
-    code: `-- Chop Your Tree Script
-while wait(0.5) do
-    local tree = workspace:FindFirstChild("Trees"):GetChildren()[1]
-    if tree then
-        game.Players.LocalPlayer.Character:MoveTo(tree.Position)
-        wait(0.1)
-        game:GetService("VirtualInputManager"):SendKeyEvent(true, "E", false, game)
-    end
-end`,
-    gameName: "Chop Your Tree",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user12",
-    authorUsername: "ACE97x",
-    authorAvatar: null,
-    views: 468,
-    likes: 1,
-    rating: 0,
-    hasKeySystem: true,
-    isMobileFriendly: false,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000),
-  },
-  {
-    id: "13",
-    title: "AUTO PIANO UNIVERSAL - 500+ أغنية",
-    description: "سكريبت بيانو أوتوماتيكي يعمل على جميع الألعاب مع أكثر من 500 أغنية.",
-    code: `-- Universal Auto Piano
-local Piano = loadstring(game:HttpGet("https://auto-piano.com/main.lua"))()
-Piano:LoadSongs()
-Piano:SetRealistic(true)
-Piano:Play("Moonlight Sonata")`,
-    gameName: "Universal Script",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user13",
-    authorUsername: "hellohellohell012321",
-    authorAvatar: null,
-    views: 140380,
-    likes: 115,
-    rating: 91,
-    hasKeySystem: true,
-    isMobileFriendly: true,
-    isVerified: true,
-    isPaid: false,
-    isBumped: true,
-    isNew: false,
-    createdAt: new Date(Date.now() - 300 * 24 * 60 * 60 * 1000),
-  },
-  {
-    id: "14",
-    title: "DP HUB – Ultimate Script",
-    description: "هاب متكامل للعبة The Strongest Battlegrounds مع جميع المميزات.",
-    code: `-- DP HUB Script
-loadstring(game:HttpGet("https://dp-hub.com/ultimate.lua"))()`,
-    gameName: "The Strongest Battlegrounds",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user14",
-    authorUsername: "Iamunknown77",
-    authorAvatar: null,
-    views: 838,
-    likes: 3,
-    rating: 100,
-    hasKeySystem: false,
-    isMobileFriendly: true,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 9 * 60 * 60 * 1000),
-  },
-  {
-    id: "15",
-    title: "Prime X Hub",
-    description: "هاب Prime X للعبة Invisible Hide and Seek مع مميزات متقدمة.",
-    code: `-- Prime X Hub
-local PrimeX = loadstring(game:HttpGet("https://primex.gg/hub.lua"))()
-PrimeX:Initialize()`,
-    gameName: "Invisible Hide and Seek",
-    gameIcon: null,
-    thumbnail: null,
-    authorId: "user15",
-    authorUsername: "WENDIGO",
-    authorAvatar: null,
-    views: 725,
-    likes: 0,
-    rating: 0,
-    hasKeySystem: true,
-    isMobileFriendly: true,
-    isVerified: false,
-    isPaid: false,
-    isBumped: false,
-    isNew: false,
-    createdAt: new Date(Date.now() - 9 * 60 * 60 * 1000),
-  },
-  {
-    id: "16",
     title: "Blox Fruits Auto Farm Hub",
     description: "سكريبت أوتو فارم متقدم للعبة Blox Fruits مع جميع المميزات.",
     code: `-- Blox Fruits Script
@@ -443,7 +141,7 @@ BF:AutoRaid()`,
     gameName: "Blox Fruits",
     gameIcon: null,
     thumbnail: null,
-    authorId: "user16",
+    authorId: null,
     authorUsername: "BloxMaster",
     authorAvatar: null,
     views: 25000,
@@ -459,80 +157,146 @@ BF:AutoRaid()`,
   },
 ];
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private scripts: Map<string, Script>;
+export class DatabaseStorage implements IStorage {
+  private initialized = false;
 
-  constructor() {
-    this.users = new Map();
-    this.scripts = new Map();
+  private async ensureInitialized() {
+    if (this.initialized) return;
     
-    sampleScripts.forEach(script => {
-      this.scripts.set(script.id, script);
-    });
+    try {
+      const existingScripts = await db.select().from(scripts).limit(1);
+      if (existingScripts.length === 0) {
+        for (const script of sampleScripts) {
+          await db.insert(scripts).values({
+            id: randomUUID(),
+            ...script,
+          });
+        }
+      }
+      
+      const adminUser = await db.select().from(users).where(eq(users.username, "admin")).limit(1);
+      if (adminUser.length === 0) {
+        await db.insert(users).values({
+          id: randomUUID(),
+          username: "admin",
+          password: "admin",
+          role: "admin",
+          isVerified: true,
+          isPro: true,
+          isBanned: false,
+        });
+      }
+      
+      this.initialized = true;
+    } catch (error) {
+      console.error("Database initialization error:", error);
+    }
   }
 
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    await this.ensureInitialized();
+    const result = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    return result[0];
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    await this.ensureInitialized();
+    const result = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    return result[0];
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
+    await this.ensureInitialized();
     const id = randomUUID();
-    const user: User = { ...insertUser, id, avatar: null, isVerified: false, isPro: false };
-    this.users.set(id, user);
-    return user;
+    const result = await db.insert(users).values({
+      id,
+      ...insertUser,
+      role: "user",
+      isVerified: false,
+      isPro: false,
+      isBanned: false,
+    }).returning();
+    return result[0];
+  }
+
+  async updateUser(id: string, updates: Partial<User>): Promise<User | undefined> {
+    await this.ensureInitialized();
+    const result = await db.update(users).set(updates).where(eq(users.id, id)).returning();
+    return result[0];
+  }
+
+  async banUser(id: string, banned: boolean): Promise<void> {
+    await this.ensureInitialized();
+    await db.update(users).set({ isBanned: banned }).where(eq(users.id, id));
+  }
+
+  async verifyUser(id: string, verified: boolean): Promise<void> {
+    await this.ensureInitialized();
+    await db.update(users).set({ isVerified: verified }).where(eq(users.id, id));
   }
 
   async getScripts(filters: ScriptFilters): Promise<PaginatedScripts> {
-    let scripts = Array.from(this.scripts.values());
+    await this.ensureInitialized();
+    
+    let query = db.select().from(scripts);
+    const conditions = [];
 
     if (filters.search) {
-      const searchLower = filters.search.toLowerCase();
-      scripts = scripts.filter(
-        (s) =>
-          s.title.toLowerCase().includes(searchLower) ||
-          s.gameName.toLowerCase().includes(searchLower) ||
-          s.authorUsername.toLowerCase().includes(searchLower)
+      const searchTerm = `%${filters.search}%`;
+      conditions.push(
+        or(
+          like(scripts.title, searchTerm),
+          like(scripts.gameName, searchTerm),
+          like(scripts.authorUsername, searchTerm)
+        )
       );
     }
 
     if (filters.hasKeySystem !== undefined) {
-      scripts = scripts.filter((s) => s.hasKeySystem === filters.hasKeySystem);
+      conditions.push(eq(scripts.hasKeySystem, filters.hasKeySystem));
     }
 
     if (filters.isMobileFriendly !== undefined) {
-      scripts = scripts.filter((s) => s.isMobileFriendly === filters.isMobileFriendly);
+      conditions.push(eq(scripts.isMobileFriendly, filters.isMobileFriendly));
     }
 
     if (filters.isVerified !== undefined) {
-      scripts = scripts.filter((s) => s.isVerified === filters.isVerified);
+      conditions.push(eq(scripts.isVerified, filters.isVerified));
     }
 
-    if (filters.tab === "trending") {
-      scripts = scripts.sort((a, b) => (b.views || 0) - (a.views || 0));
-    } else {
-      scripts = scripts.sort((a, b) => {
-        const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        return dateB - dateA;
-      });
+    if (filters.userId && filters.tab === 'following') {
+      const following = await db.select({ followingId: follows.followingId })
+        .from(follows)
+        .where(eq(follows.followerId, filters.userId));
+      const followingIds = following.map(f => f.followingId);
+      if (followingIds.length > 0) {
+        conditions.push(sql`${scripts.authorId} IN (${sql.join(followingIds.map(id => sql`${id}`), sql`, `)})`);
+      } else {
+        return { scripts: [], total: 0, page: 1, totalPages: 0 };
+      }
     }
 
-    const total = scripts.length;
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    
+    const countResult = await db.select({ count: count() }).from(scripts).where(whereClause);
+    const total = Number(countResult[0]?.count || 0);
+
     const page = filters.page || 1;
     const limit = filters.limit || 20;
     const totalPages = Math.ceil(total / limit);
-    const startIndex = (page - 1) * limit;
-    const paginatedScripts = scripts.slice(startIndex, startIndex + limit);
+    const offset = (page - 1) * limit;
+
+    const orderBy = filters.tab === "trending" ? desc(scripts.views) : desc(scripts.createdAt);
+
+    const result = await db.select()
+      .from(scripts)
+      .where(whereClause)
+      .orderBy(orderBy)
+      .limit(limit)
+      .offset(offset);
 
     return {
-      scripts: paginatedScripts,
+      scripts: result,
       total,
       page,
       totalPages,
@@ -540,39 +304,119 @@ export class MemStorage implements IStorage {
   }
 
   async getScript(id: string): Promise<Script | undefined> {
-    return this.scripts.get(id);
+    await this.ensureInitialized();
+    const result = await db.select().from(scripts).where(eq(scripts.id, id)).limit(1);
+    return result[0];
   }
 
   async createScript(insertScript: InsertScript): Promise<Script> {
+    await this.ensureInitialized();
     const id = randomUUID();
-    const script: Script = {
-      ...insertScript,
+    const result = await db.insert(scripts).values({
       id,
+      ...insertScript,
       views: 0,
       likes: 0,
       rating: 0,
       isNew: true,
-      createdAt: new Date(),
-    };
-    this.scripts.set(id, script);
-    return script;
+    }).returning();
+    return result[0];
+  }
+
+  async deleteScript(id: string): Promise<void> {
+    await this.ensureInitialized();
+    await db.delete(comments).where(eq(comments.scriptId, id));
+    await db.delete(scripts).where(eq(scripts.id, id));
   }
 
   async incrementViews(id: string): Promise<void> {
-    const script = this.scripts.get(id);
-    if (script) {
-      script.views = (script.views || 0) + 1;
-      this.scripts.set(id, script);
+    await this.ensureInitialized();
+    await db.update(scripts).set({ 
+      views: sql`${scripts.views} + 1` 
+    }).where(eq(scripts.id, id));
+  }
+
+  async getComments(scriptId: string): Promise<Comment[]> {
+    await this.ensureInitialized();
+    return await db.select().from(comments).where(eq(comments.scriptId, scriptId)).orderBy(desc(comments.createdAt));
+  }
+
+  async createComment(scriptId: string, userId: string, username: string, userAvatar: string | null, content: string): Promise<Comment> {
+    await this.ensureInitialized();
+    const id = randomUUID();
+    const result = await db.insert(comments).values({
+      id,
+      scriptId,
+      userId,
+      username,
+      userAvatar,
+      content,
+    }).returning();
+    return result[0];
+  }
+
+  async deleteComment(id: string): Promise<void> {
+    await this.ensureInitialized();
+    await db.delete(comments).where(eq(comments.id, id));
+  }
+
+  async follow(followerId: string, followingId: string): Promise<void> {
+    await this.ensureInitialized();
+    const existing = await db.select().from(follows)
+      .where(and(eq(follows.followerId, followerId), eq(follows.followingId, followingId)))
+      .limit(1);
+    if (existing.length === 0) {
+      await db.insert(follows).values({
+        id: randomUUID(),
+        followerId,
+        followingId,
+      });
     }
   }
 
+  async unfollow(followerId: string, followingId: string): Promise<void> {
+    await this.ensureInitialized();
+    await db.delete(follows).where(
+      and(eq(follows.followerId, followerId), eq(follows.followingId, followingId))
+    );
+  }
+
+  async isFollowing(followerId: string, followingId: string): Promise<boolean> {
+    await this.ensureInitialized();
+    const result = await db.select().from(follows)
+      .where(and(eq(follows.followerId, followerId), eq(follows.followingId, followingId)))
+      .limit(1);
+    return result.length > 0;
+  }
+
+  async getFollowersCount(userId: string): Promise<number> {
+    await this.ensureInitialized();
+    const result = await db.select({ count: count() }).from(follows).where(eq(follows.followingId, userId));
+    return Number(result[0]?.count || 0);
+  }
+
+  async getFollowingCount(userId: string): Promise<number> {
+    await this.ensureInitialized();
+    const result = await db.select({ count: count() }).from(follows).where(eq(follows.followerId, userId));
+    return Number(result[0]?.count || 0);
+  }
+
   async getStats(): Promise<SiteStats> {
+    await this.ensureInitialized();
+    const userCount = await db.select({ count: count() }).from(users);
+    const scriptCount = await db.select({ count: count() }).from(scripts);
+    
     return {
-      registeredUsers: this.users.size + 81,
-      guests: Math.floor(Math.random() * 500) + 1500,
-      totalScripts: this.scripts.size + 14053,
+      registeredUsers: Number(userCount[0]?.count || 0),
+      guests: 0,
+      totalScripts: Number(scriptCount[0]?.count || 0),
     };
+  }
+
+  async getAllUsers(): Promise<User[]> {
+    await this.ensureInitialized();
+    return await db.select().from(users).orderBy(desc(users.createdAt));
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();

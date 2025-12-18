@@ -17,9 +17,8 @@ export function Footer() {
       { href: "/dmca", label: "DMCA", id: "dmca" },
     ],
     support: [
-      { href: "/faq", label: "الأسئلة الشائعة", id: "faq" },
-      { href: "/contact", label: "تواصل معنا", id: "contact" },
-      { href: "/pricing", label: "الأسعار", id: "pricing" },
+      { href: "https://discord.gg/swDcUsfxkP", label: "سيرفر شركائنا", id: "partners", external: true },
+      { href: "https://discord.gg/e7wTfYD5vG", label: "تواصل معنا", id: "contact", external: true },
     ],
   };
 
@@ -38,13 +37,15 @@ export function Footer() {
               المنصة الأولى للعثور على سكريبتات روبلوكس المجانية لجميع الألعاب.
             </p>
             <div className="flex gap-2">
-              <Button variant="ghost" size="icon" data-testid="button-social-discord">
-                <MessageCircle className="h-5 w-5" />
-              </Button>
-              <Button variant="ghost" size="icon" data-testid="button-social-twitter">
+              <a href="https://discord.gg/e7wTfYD5vG" target="_blank" rel="noopener noreferrer">
+                <Button variant="ghost" size="icon">
+                  <MessageCircle className="h-5 w-5" />
+                </Button>
+              </a>
+              <Button variant="ghost" size="icon">
                 <Twitter className="h-5 w-5" />
               </Button>
-              <Button variant="ghost" size="icon" data-testid="button-social-youtube">
+              <Button variant="ghost" size="icon">
                 <Youtube className="h-5 w-5" />
               </Button>
             </div>
@@ -54,14 +55,12 @@ export function Footer() {
             <h4 className="mb-4 font-semibold">روابط سريعة</h4>
             <ul className="space-y-2">
               {links.quick.map((link) => (
-                <li key={link.href}>
-                  <Link href={link.href}>
-                    <a 
-                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                      data-testid={`link-footer-quick-${link.id}`}
-                    >
-                      {link.label}
-                    </a>
+                <li key={link.id}>
+                  <Link
+                    href={link.href}
+                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    {link.label}
                   </Link>
                 </li>
               ))}
@@ -72,14 +71,12 @@ export function Footer() {
             <h4 className="mb-4 font-semibold">قانوني</h4>
             <ul className="space-y-2">
               {links.legal.map((link) => (
-                <li key={link.href}>
-                  <Link href={link.href}>
-                    <a 
-                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                      data-testid={`link-footer-legal-${link.id}`}
-                    >
-                      {link.label}
-                    </a>
+                <li key={link.id}>
+                  <Link
+                    href={link.href}
+                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    {link.label}
                   </Link>
                 </li>
               ))}
@@ -90,15 +87,15 @@ export function Footer() {
             <h4 className="mb-4 font-semibold">الدعم</h4>
             <ul className="space-y-2">
               {links.support.map((link) => (
-                <li key={link.href}>
-                  <Link href={link.href}>
-                    <a 
-                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                      data-testid={`link-footer-support-${link.id}`}
-                    >
-                      {link.label}
-                    </a>
-                  </Link>
+                <li key={link.id}>
+                  <a 
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    {link.label}
+                  </a>
                 </li>
               ))}
             </ul>
@@ -106,7 +103,7 @@ export function Footer() {
         </div>
 
         <div className="mt-12 border-t border-border pt-8 text-center text-sm text-muted-foreground">
-          <p data-testid="text-copyright">© {currentYear} آر سكريبتس. جميع الحقوق محفوظة.</p>
+          <p>© {currentYear} آر سكريبتس. جميع الحقوق محفوظة.</p>
         </div>
       </div>
     </footer>
